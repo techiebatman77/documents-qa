@@ -1,0 +1,63 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Document Q&A</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--text:#1a1d21;--mut:#6b7280;--acc:#2563eb;--bd:#e5e7eb}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--text:#e8eaed;--mut:#9aa0a6;--bd:#2a2e36}}
+*{box-sizing:border-box}body{margin:0;font:15px system-ui,sans-serif;background:var(--bg);color:var(--text);height:100vh;display:flex}
+aside{width:290px;background:var(--card);border-right:1px solid var(--bd);padding:16px;display:flex;flex-direction:column;gap:12px;overflow:auto}
+main{flex:1;display:flex;flex-direction:column;min-width:0}
+h1{font-size:17px;margin:0}h3{font-size:12px;color:var(--mut);text-transform:uppercase;margin:8px 0 0}
+button{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:9px 14px;cursor:pointer;font:inherit}
+button.ghost{background:transparent;color:var(--mut);border:1px solid var(--bd)}button:disabled{opacity:.5}
+input[type=file]{width:100%}.files div{font-size:13px;padding:4px 0}
+#chat{flex:1;overflow:auto;padding:20px;display:flex;flex-direction:column;gap:12px}
+.msg{max-width:760px;padding:11px 14px;border-radius:12px;background:var(--card);border:1px solid var(--bd);white-space:pre-wrap}
+.msg.user{align-self:flex-end;background:var(--acc);color:#fff;border-color:var(--acc)}
+.src{margin-top:8px;font-size:13px;color:var(--mut)}.src b{color:var(--text)}.src i{display:block;margin:2px 0 6px}
+.nf{border-left:3px solid #d97706}
+form{display:flex;gap:8px;padding:14px;border-top:1px solid var(--bd);background:var(--card)}
+form input{flex:1;padding:10px;border-radius:8px;border:1px solid var(--bd);background:var(--bg);color:var(--text);font:inherit}
+.err{color:#dc2626;font-size:13px}@media(max-width:700px){body{flex-direction:column}aside{width:100%;max-height:40vh}}
+</style></head><body>
+<aside>
+<h1>📄 Document Q&A</h1>
+<input type="file" id="f" accept="application/pdf" multiple>
+<button id="up">Upload (2–3 PDFs)</button><div class="err" id="err"></div>
+<h3>Active files</h3><div class="files" id="files">None yet</div>
+<h3>Chat history</h3><div class="files" id="hist"></div>
+<button class="ghost" id="clr">Clear history</button>
+</aside>
+<main><div id="chat"></div>
+<form id="q"><input id="in" placeholder="Ask something about your PDFs…" autocomplete="off" disabled><button id="send" disabled>Ask</button></form></main>
+<script>
+const $=id=>document.getElementById(id);
+let sid=localStorage.sid||null, files=JSON.parse(localStorage.files||"[]"), log=JSON.parse(localStorage.log||"[]");
+const save=()=>{localStorage.log=JSON.stringify(log);localStorage.files=JSON.stringify(files);if(sid)localStorage.sid=sid};
+function el(role,m){const d=document.createElement("div");d.className="msg "+role+(m&&m.found===false?" nf":"");
+ d.textContent=m.text;
+ if(m.sources&&m.sources.length){const s=document.createElement("div");s.className="src";
+  m.sources.forEach(x=>{const b=document.createElement("b");b.textContent=`Source: ${x.file}, page ${x.page}`;s.append(b);
+   if(x.quote){const i=document.createElement("i");i.textContent=`“${x.quote}”`;s.append(i)}else s.append(document.createElement("br"))});
+  d.append(s)}
+ return d}
+function render(){$("chat").innerHTML="";log.forEach(m=>$("chat").append(el(m.role,m)));$("chat").scrollTop=1e9;
+ $("files").innerHTML=files.length?files.map(n=>`<div>• ${n}</div>`).join(""):"None yet";
+ $("hist").innerHTML=log.filter(m=>m.role==="user").map(m=>`<div>› ${m.text.slice(0,40)}</div>`).join("");
+ const on=!!sid;$("in").disabled=!on;$("send").disabled=!on}
+$("up").onclick=async()=>{const fs=$("f").files;$("err").textContent="";
+ if(fs.length<2||fs.length>3){$("err").textContent="Select 2–3 PDFs.";return}
+ const fd=new FormData();[...fs].forEach(f=>fd.append("files",f));$("up").disabled=true;
+ try{const r=await fetch("/api/upload",{method:"POST",body:fd});const j=await r.json();
+  if(!r.ok)throw new Error(j.detail);sid=j.session_id;files=j.files;save();render()}
+ catch(e){$("err").textContent=e.message}$("up").disabled=false};
+$("q").onsubmit=async e=>{e.preventDefault();const t=$("in").value.trim();if(!t)return;$("in").value="";
+ const history=log.map(m=>({role:m.role,text:m.text}));log.push({role:"user",text:t});render();
+ const wait={role:"assistant",text:"Thinking…"};$("chat").append(el("assistant",wait));$("send").disabled=true;
+ try{const r=await fetch("/api/ask",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:sid,question:t,history})});
+  const j=await r.json();if(!r.ok)throw new Error(j.detail);
+  log.push({role:"assistant",text:j.answer,sources:j.sources,found:j.found})}
+ catch(e){log.push({role:"assistant",text:"⚠️ "+e.message,found:false})}
+ save();render()};
+$("clr").onclick=()=>{log=[];save();render()};
+render();
+</script></body></html>
